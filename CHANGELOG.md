@@ -14,6 +14,14 @@ publishes all four platforms from a single `sdk-v<version>` tag.
 
 ## [Unreleased]
 
+## [1.8.1] - 2026-11-21
+
+### Changed
+
+- **Android: the caller ID card looks like a system notification.** It shows your app's icon and name, the caller's logo or first letter, the name, and the number in the phone's own format. It follows the light or dark system theme. It slides in, and the user can swipe it away.
+- **Android: the caller ID card goes when the call is answered or ends.** Up to 1.8.0 it stayed for 30 seconds, also after the call. The SDK reads the call state, with no permission below Android 12 and with `READ_PHONE_STATE` from Android 12 when your app holds it. The SDK does not request it. Without it, the SDK reads the audio mode. On silent or vibrate, the audio mode does not change when a call is declined, so the card goes at the first touch outside it, or after 20 seconds.
+- **Android: no full-screen caller ID screen.** Without Display over other apps, 1.8.0 and earlier opened a full-screen screen over the call, which covered the answer and decline buttons. The SDK now shows no name in that case. `IncomingCallerIdActivity` stays, so a manifest that declares it still builds.
+
 ## [1.8.0] - 2026-11-20
 
 ### Changed
