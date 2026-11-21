@@ -14,6 +14,14 @@ publishes all four platforms from a single `sdk-v<version>` tag.
 
 ## [Unreleased]
 
+## [1.8.2] - 2026-11-21
+
+### Fixed
+
+- **Android: the caller ID card matches the call screen.** The card is dark. It shows the caller name and the number. It does not show your app icon.
+- **Android: the card leaves with the call.** Answer and Decline remove it. If the name arrives after the call ended, the card does not appear. The fade out is short.
+- **Android: a second call does not keep the card up.** The first call stays off-hook, so that state is not an answer. The card goes after 4 seconds, on a tap outside it, or when every call ends.
+
 ## [1.8.1] - 2026-11-21
 
 ### Changed
