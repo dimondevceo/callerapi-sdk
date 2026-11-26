@@ -14,6 +14,12 @@ publishes all four platforms from a single `sdk-v<version>` tag.
 
 ## [Unreleased]
 
+## [1.9.0] - 2026-11-26
+
+### Security
+
+- **The SDK's own HTTPS requests refuse a CA that the device owner installed.** Up to 1.8.2, the metering heartbeat and its attestation challenge used the system HTTP stack, which trusts a CA that the owner adds, such as the CA of an interception proxy. A proxy could read and change those requests, including the device id and the App Attest material. On iOS the chain must now reach a root key in the public CA bundle that the C core ships, which is Mozilla's list. On Android the chain must end at a CA that ships with Android, whatever the host app's network security configuration allows. The lookups, the session, and the Call Directory list already went through the C core, which trusts only that bundle. A request that is refused fails. It is not sent without the check.
+
 ## [1.8.2] - 2026-11-21
 
 ### Fixed

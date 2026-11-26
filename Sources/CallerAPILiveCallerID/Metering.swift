@@ -313,7 +313,7 @@ public extension CallerAPILiveCallerID {
         // URLSession default of 60s and get the app killed for not completing.
         req.timeoutInterval = 20
 
-        let (data, resp) = try await URLSession.shared.data(for: req)
+        let (data, resp) = try await PublicRoots.session.data(for: req)
         guard let http = resp as? HTTPURLResponse else { throw MeteringError.badResponse }
 
         if http.statusCode == 429 {
@@ -386,7 +386,7 @@ public extension CallerAPILiveCallerID {
         req.httpBody = try JSONSerialization.data(withJSONObject: ["device_id": deviceID])
         req.timeoutInterval = 10
 
-        let (data, resp) = try await URLSession.shared.data(for: req)
+        let (data, resp) = try await PublicRoots.session.data(for: req)
         guard let http = resp as? HTTPURLResponse, http.statusCode == 200,
               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let challenge = json["challenge"] as? String, !challenge.isEmpty else {

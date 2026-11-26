@@ -5,7 +5,7 @@ import CallKit
 import BackgroundTasks
 
 // sdk/scripts/check-sdk-versions.sh requires this assignment to match sdk/VERSION.
-private let directoryMeteringSDKVersion = "1.8.2"
+private let directoryMeteringSDKVersion = "1.9.0"
 
 /// Same decision as `HeartbeatPlan.next`. Keep the two copies identical.
 private enum DirectoryHeartbeatPlan {
@@ -237,7 +237,7 @@ public extension CallerAPI {
             req.setValue(key, forHTTPHeaderField: "X-LCID-Client-Key")
             req.httpBody = try JSONSerialization.data(withJSONObject: body)
             req.timeoutInterval = 20
-            let (_, resp) = try await URLSession.shared.data(for: req)
+            let (_, resp) = try await PublicRoots.session.data(for: req)
             guard let http = resp as? HTTPURLResponse, http.statusCode == 200 else {
                 throw URLError(.badServerResponse)
             }
