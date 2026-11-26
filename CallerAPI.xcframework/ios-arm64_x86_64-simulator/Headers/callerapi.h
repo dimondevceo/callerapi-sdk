@@ -227,6 +227,8 @@ CALLERAPI_EXPORT int callerapi_checkin(void);
  * Typical flow:
  *   - Host app (periodically / on demand):  callerapi_calldir_sync(...)
  *   - Call Directory extension (on reload):  callerapi_calldir_load(...)
+ * For number ranges, and for a list that several extensions share, use
+ * callerapi_calldir_sync_ex and callerapi_calldir_load_slice.
  *
  * `at_rest_key` is a stable 32-byte device key the host stores in the iOS
  * Keychain (kSecAttrAccessibleAfterFirstUnlock, shared with the extension via
@@ -255,12 +257,62 @@ typedef void (*callerapi_calldir_cb)(int64_t number, void *user);
  * number via cb. Offline (no network, no session), safe to run inside the
  * memory-constrained Call Directory extension.
  *   blob_path - same path passed as out_path to callerapi_calldir_sync.
+ * A version 2 blob gives every number of every range too, with no limit. To
+ * share the list between extensions or to limit one extension, use
+ * callerapi_calldir_load_slice.
  * Returns CALLERAPI_OK or a negative CALLERAPI_ERR_*.
  */
 CALLERAPI_EXPORT int callerapi_calldir_load(const uint8_t at_rest_key[32],
                                             const char   *blob_path,
                                             callerapi_calldir_cb cb,
                                             void *user);
+
+/*
+ * Flag for callerapi_calldir_sync_ex: also download the number ranges, for
+ * example +3462114#### (10,000 numbers). The list is then version 2. A server
+ * that has no ranges sends version 1, and every load function reads both.
+ */
+#define CALLERAPI_CALLDIR_RANGES 1
+
+/*
+ * callerapi_calldir_sync with flags (0 or CALLERAPI_CALLDIR_RANGES).
+ * callerapi_calldir_sync(k, p) is callerapi_calldir_sync_ex(k, p, 0).
+ */
+CALLERAPI_EXPORT int callerapi_calldir_sync_ex(const uint8_t at_rest_key[32],
+                                               const char   *out_path,
+                                               int           flags);
+
+/* The most numbers callerapi_calldir_load_slice gives one extension when
+   max_entries is 0 or less. Apple publishes no limit. Developers report that
+   iOS refuses an extension near 2,000,000 numbers. */
+#define CALLERAPI_CALLDIR_MAX_ENTRIES 1500000
+
+/*
+ * Emit one slice of the list, so that several Call Directory extensions can
+ * share it. Offline, like callerapi_calldir_load.
+ *
+ * The list is every stored number and every number of every range, ascending,
+ * each number once. It is cut into `slices` parts that follow each other. Each
+ * part has ceil(total / slices) numbers, or max_entries numbers when that is
+ * smaller. The last part can be shorter. Extension `slice`, from 0 to
+ * slices - 1, gets one part. When the list has more than slices x max_entries
+ * numbers, the numbers after that point are in no part. Add an extension then.
+ *
+ *   max_entries - the most numbers in one part. 0 or less means
+ *                 CALLERAPI_CALLDIR_MAX_ENTRIES.
+ *   total_out   - may be NULL. Otherwise it gets the number of numbers in the
+ *                 whole list.
+ * Returns CALLERAPI_OK, CALLERAPI_ERR_PARSE for a slice outside 0 to slices - 1
+ * or a blob it cannot read, or another negative CALLERAPI_ERR_*.
+ */
+CALLERAPI_EXPORT int callerapi_calldir_load_slice(const uint8_t at_rest_key[32],
+                                                  const char   *blob_path,
+                                                  int           slice,
+                                                  int           slices,
+                                                  int           max_entries,
+                                                  callerapi_calldir_cb cb,
+                                                  void         *user,
+                                                  int64_t      *total_out);
 
 /*
  * Tear down: free all memory, close network handles.

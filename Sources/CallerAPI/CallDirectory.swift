@@ -29,6 +29,10 @@ import CallerAPICCore
 /// per-call private blocking. Use this Call Directory path only as the iOS 13-17
 /// fallback.
 ///
+/// The list can also hold number ranges (``Config/includeRanges``). One extension
+/// loads at most ``Config/maxEntriesPerSlice`` numbers, so a long list needs more
+/// than one extension. Each one loads its own slice of the same downloaded list.
+///
 /// ```swift
 /// // Host app (e.g. in AppDelegate):
 /// CallerAPI.CallDirectory.configure(.init(
@@ -56,16 +60,59 @@ public extension CallerAPI {
             public let keychainAccessGroup: String?
             /// File name for the encrypted blob inside the App Group container.
             public let blobFileName: String
+            /// Also block number ranges, for example +3462114#### (10,000 numbers).
+            ///
+            /// Off by default, so the blocked numbers do not change until you set it.
+            /// ``sync()`` reads it, so set it in the host app. An extension loads the
+            /// list that the host app downloaded. Ranges make the list much longer.
+            /// See CALL-DIRECTORY-XCODE.md, More entries.
+            public let includeRanges: Bool
+            /// The slice of the list that this extension loads, from 0 to
+            /// `sliceCount - 1`. Set it in each extension. The host app ignores it.
+            public let sliceIndex: Int
+            /// The number of Call Directory extensions that share the list. Use the
+            /// same value in every extension.
+            public let sliceCount: Int
+            /// The most numbers that one extension loads. Apple publishes no limit.
+            /// Developers report that iOS refuses an extension near 2,000,000.
+            public let maxEntriesPerSlice: Int
+            /// The bundle ids of the other Call Directory extensions that share the
+            /// list. ``sync()`` and ``clear()`` reload ``extensionBundleID`` and each
+            /// of these. Set it in the host app.
+            public let additionalExtensionBundleIDs: [String]
+
+            /// The default of ``maxEntriesPerSlice``.
+            public static let defaultMaxEntriesPerSlice = 1_500_000
 
             public init(appGroup: String,
                         extensionBundleID: String,
                         keychainAccessGroup: String? = nil,
-                        blobFileName: String = "callerapi-blocklist.bin") {
+                        blobFileName: String = "callerapi-blocklist.bin",
+                        includeRanges: Bool = false,
+                        sliceIndex: Int = 0,
+                        sliceCount: Int = 1,
+                        maxEntriesPerSlice: Int = Config.defaultMaxEntriesPerSlice,
+                        additionalExtensionBundleIDs: [String] = []) {
                 self.appGroup = appGroup
                 self.extensionBundleID = extensionBundleID
                 self.keychainAccessGroup = keychainAccessGroup
                 self.blobFileName = blobFileName
+                self.includeRanges = includeRanges
+                self.sliceIndex = sliceIndex
+                self.sliceCount = sliceCount
+                self.maxEntriesPerSlice = maxEntriesPerSlice
+                self.additionalExtensionBundleIDs = additionalExtensionBundleIDs
             }
+        }
+
+        /// What one ``load(into:)`` gave CallKit.
+        public struct LoadResult: Sendable {
+            /// The numbers this extension added.
+            public let entries: Int
+            /// The numbers in the whole list, before the split between extensions.
+            /// When it is more than `sliceCount` x `maxEntriesPerSlice`, the numbers
+            /// past that point are not blocked. Add an extension.
+            public let listEntries: Int
         }
 
         private static let lock = NSLock()
@@ -106,13 +153,14 @@ public extension CallerAPI {
             if let url = try? blobURL(c) {
                 HostBlocklistFile.remove(at: url)
             }
-            try? await reloadExtension(c.extensionBundleID)
+            try? await reloadExtensions(c)
         }
 
         public static func sync() async throws {
             guard StoredEntitlement.allowsSync() else { return }
             _ = CallerAPI.shared            // ensure the C core is initialised
             let c = try currentConfig()
+            let flags: Int32 = c.includeRanges ? CALLERAPI_CALLDIR_RANGES : 0
 
             try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Void, Error>) in
                 DispatchQueue.global(qos: .utility).async {
@@ -120,7 +168,7 @@ public extension CallerAPI {
                         let key = try deviceKey(c)
                         let path = try blobURL(c).path
                         let rc = key.withUnsafeBufferPointer { ptr in
-                            callerapi_calldir_sync(ptr.baseAddress, path)
+                            callerapi_calldir_sync_ex(ptr.baseAddress, path, flags)
                         }
                         guard rc == 0 else { throw CallerAPIError(code: rc) }
                         cont.resume(returning: ())
@@ -130,7 +178,21 @@ public extension CallerAPI {
                 }
             }
 
-            try await reloadExtension(c.extensionBundleID)
+            try await reloadExtensions(c)
+        }
+
+        /// Reloads every extension that shares the list, then throws the first
+        /// error. An extension that is off in Settings does not stop the others.
+        private static func reloadExtensions(_ c: Config) async throws {
+            var firstError: Error?
+            for identifier in [c.extensionBundleID] + c.additionalExtensionBundleIDs {
+                do {
+                    try await reloadExtension(identifier)
+                } catch {
+                    if firstError == nil { firstError = error }
+                }
+            }
+            if let error = firstError { throw error }
         }
 
         private static func reloadExtension(_ identifier: String) async throws {
@@ -158,11 +220,16 @@ public extension CallerAPI {
             return FileManager.default.fileExists(atPath: url.path)
         }
 
-        /// Decrypt the on-disk blob and add every number as a CallKit blocking
-        /// entry. Call from the extension's `beginRequest(with:)`. Offline: no
-        /// network or session is used, so it is safe in the constrained
-        /// Call Directory extension sandbox.
-        public static func load(into context: CXCallDirectoryExtensionContext) throws {
+        /// Decrypt the on-disk blob and add this extension's slice of the list
+        /// as CallKit blocking entries. Call from the extension's
+        /// `beginRequest(with:)`. Offline: no network or session is used, so it
+        /// is safe in the constrained Call Directory extension sandbox.
+        ///
+        /// The slice is ``Config/sliceIndex`` of ``Config/sliceCount``, with at
+        /// most ``Config/maxEntriesPerSlice`` numbers. With the default 0 of 1,
+        /// one extension loads the whole list up to that limit.
+        @discardableResult
+        public static func load(into context: CXCallDirectoryExtensionContext) throws -> LoadResult {
             let c = try currentConfig()
             let key = try deviceKey(c, createIfMissing: false)
             let path = try blobURL(c).path
@@ -174,6 +241,7 @@ public extension CallerAPI {
 
             final class Sink {
                 let ctx: CXCallDirectoryExtensionContext
+                var count = 0
                 init(_ ctx: CXCallDirectoryExtensionContext) { self.ctx = ctx }
             }
             let sink = Sink(context)
@@ -184,12 +252,19 @@ public extension CallerAPI {
                 let sink = Unmanaged<Sink>.fromOpaque(user).takeUnretainedValue()
                 // The C core emits numbers strictly ascending, as CallKit needs.
                 sink.ctx.addBlockingEntry(withNextSequentialPhoneNumber: number)
+                sink.count += 1
             }
 
+            var listEntries: Int64 = 0
             let rc = key.withUnsafeBufferPointer { ptr in
-                callerapi_calldir_load(ptr.baseAddress, path, cb, user)
+                callerapi_calldir_load_slice(ptr.baseAddress, path,
+                                             Int32(clamping: c.sliceIndex),
+                                             Int32(clamping: c.sliceCount),
+                                             Int32(clamping: c.maxEntriesPerSlice),
+                                             cb, user, &listEntries)
             }
             guard rc == 0 else { throw CallerAPIError(code: rc) }
+            return LoadResult(entries: sink.count, listEntries: Int(listEntries))
         }
 
         // MARK: - Internals

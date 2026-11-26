@@ -16,6 +16,10 @@
 	<string>1.0</string>
 	<key>CFBundleVersion</key>
 	<string>1</string>
+	<key>CallerAPICallDirectorySliceCount</key>
+	<integer>1</integer>
+	<key>CallerAPICallDirectorySliceIndex</key>
+	<integer>0</integer>
 	<key>CallerAPIKeychainAccessGroup</key>
 	<string>$(AppIdentifierPrefix)com.yourco.app.shared</string>
 	<key>NSExtension</key>

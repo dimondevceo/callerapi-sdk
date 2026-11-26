@@ -14,6 +14,19 @@ publishes all four platforms from a single `sdk-v<version>` tag.
 
 ## [Unreleased]
 
+## [1.10.0] - 2026-11-26
+
+### Added
+
+- **iOS: the Call Directory list can block number ranges.** A range such as `+3462114####` blocks 10,000 numbers. Turn ranges on with `includeRanges` in `CallerAPI.CallDirectory.Config`, `callDirectoryRanges` in the React Native and Flutter bootstrap options, or the `CallerAPICallDirectoryRanges` Info.plist key. Ranges are off by default, so the blocked numbers do not change until you turn them on. The server sends ranges only to a client that asks for them, so an older SDK gets the same list as before.
+- **iOS: several Call Directory extensions can share one list.** Apple publishes no limit for one extension. Developers report that iOS refuses an extension near 2,000,000 entries. Each extension now loads at most 1,500,000 numbers (`maxEntriesPerSlice`): its own slice of the list, `sliceIndex` of `sliceCount`. The extension template reads its slice from the `CallerAPICallDirectorySliceIndex` and `CallerAPICallDirectorySliceCount` Info.plist keys, 0 of 1 by default. `sync()` also reloads the extensions in `additionalExtensionBundleIDs`. `CALL-DIRECTORY-XCODE.md` shows how to add an extension.
+- **C core: `callerapi_calldir_sync_ex` and `callerapi_calldir_load_slice`.** The first downloads the ranges with `CALLERAPI_CALLDIR_RANGES`. The second loads one slice of the list. `callerapi_calldir_load` keeps its contract.
+
+### Fixed
+
+- **iOS: the Call Directory list downloads.** Up to 1.9.0, no published build carried the server's public key for the list, so `callerapi_calldir_sync` returned `CALLERAPI_ERR_INIT` (-1) before any request. iOS 13 to 17, and an iOS 18 phone that blocks through Call Directory, got no list. The key is now part of every build. Live Caller ID Lookup on iOS 18 was not affected.
+- **iOS: the Call Directory sync derives its keys from the runtime SDK secret.** Up to 1.9.0 it used the compiled-in secret. A build that gets its credentials at runtime has no compiled-in secret, so it could not decrypt the downloaded list (`CALLERAPI_ERR_CRYPTO`, -4). The session and the extension already used the runtime secret.
+
 ## [1.9.0] - 2026-11-26
 
 ### Security
