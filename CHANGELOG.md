@@ -14,6 +14,12 @@ publishes all four platforms from a single `sdk-v<version>` tag.
 
 ## [Unreleased]
 
+## [1.11.0] - 2026-12-03
+
+### Added
+
+- **Android: a hot block of the spam list blocks a caller who is not a business.** The numbering-range table can name a 1000-number block where at least two numbers are on the spam list (status 7, reason `range`). `CallerScreeningService` rejects a caller in that block unless the business-label index names the number. `spamCheckCode` answers the same way. `cachedSpamVerdict` does not answer spam for a hot block alone, because it cannot run the business-label check without the network. The server sends hot blocks only when it turns them on. An older SDK reads status 7 as no objection, so its answers do not change.
+
 ## [1.10.0] - 2026-11-26
 
 ### Added
