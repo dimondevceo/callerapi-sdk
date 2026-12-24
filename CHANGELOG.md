@@ -14,6 +14,12 @@ publishes all four platforms from a single `sdk-v<version>` tag.
 
 ## [Unreleased]
 
+## [1.11.1] - 2026-12-22
+
+### Changed
+
+- **All platforms: the SDK uses the current public CA list.** The C core and the SDK's own iOS requests now trust the root CAs in Mozilla's list of 3 December 2026. The list is compiled into the SDK, so an app gets it when it upgrades. No code change is needed.
+
 ## [1.11.0] - 2026-12-03
 
 ### Added
