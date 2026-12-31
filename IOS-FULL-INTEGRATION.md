@@ -19,7 +19,7 @@ Before Xcode signing, register (replace `com.yourco.app`):
 1. App Group: `group.com.yourco.app`
 2. Host App ID: App Groups + Keychain Sharing
 3. `com.yourco.app.CallDirectory`: same App Group + Keychain
-4. `com.yourco.app.LiveLookup`: create identifier (empty extension entitlements for local dev)
+4. `com.yourco.app.LiveLookup`: create the identifier. It needs the App Group only in the two cases of Step 3
 
 Full checklist: Step 0 of `IOS-INTEGRATION.md` in the `@callerapi/react-native` package.
 
@@ -44,10 +44,50 @@ ios-lcid/
 
 ## Step 1 — Host app: C core + Swift sources
 
-1. Drag **`ios/CallerAPI.xcframework`** → Embed & Sign
+Pick one way for the host and both extensions. Do not mix them: a target that links
+`CallerAPI.xcframework` by hand next to the package or the pod stops the build.
+
+**Swift Package Manager (recommended).** Choose **File → Add Package Dependencies**, paste
+`https://github.com/dimondevceo/callerapi-sdk`, and add **CallerAPI** and
+**CallerAPILiveCallerID** to the host target.
+
+**CocoaPods.** Each extension is a target of its own. Create both extension targets first
+(Steps 2 and 3), then run `pod install` with this Podfile:
+
+```ruby
+platform :ios, '15.0'
+
+callerapi = { :git => 'https://github.com/dimondevceo/callerapi-sdk.git', :tag => '<version>' }
+
+target 'YourApp' do
+  pod 'CallerAPI', callerapi
+  pod 'CallerAPILiveCallerID', callerapi
+end
+
+target 'CallDirectoryExtension' do
+  pod 'CallerAPI', callerapi
+end
+
+target 'LiveLookup' do
+  pod 'CallerAPILiveCallerID', callerapi
+end
+```
+
+Use the iOS version of your app in `platform`, and one `platform` line for all targets.
+With a second one, Xcode stops with `Multiple commands produce`.
+
+**Zip.**
+
+1. Drag **`ios/CallerAPI.xcframework`** → **Do Not Embed**. It is a static library
 2. Add **`ios/Sources/*.swift`** + **`Bridge.h`** (bridging header)
 3. Add **`libz.tbd`** (`-lz`) to host target
-4. At launch:
+4. For Live Caller ID, choose **File → Add Package Dependencies → Add Local**, take the
+   folder **`ios-lcid`**, and add **CallerAPILiveCallerID** to the host target
+5. Your app now compiles the SDK, so its privacy manifest has to name what the SDK does.
+   Copy the entries of **`ios/Sources/PrivacyInfo.xcprivacy`** into the one of your app. If
+   your app has none, add this file to the host target
+
+At launch:
 
 ```swift
 CallerAPI.configure(featureEnabled: true)
@@ -66,19 +106,22 @@ Copy **`ios/CallDirectoryExtension/`** into your project. Create **Call Director
 
 Follow [`CALL-DIRECTORY-XCODE.md`](CALL-DIRECTORY-XCODE.md):
 
-- Link xcframework + `CallDirectory.swift` + `CallerAPI.swift` + `Entitlement.swift` to extension
-- `Bridge.h`, `CALLERAPI_BRIDGING_ONLY`, `-lz`
+- Link the SDK to the extension, in the same way as in the host
+- `PrivacyInfo.xcprivacy` of the template in the extension target only
 - Embed in host **PlugIns**
 - Host + extension entitlements (App Group + Keychain)
-- Host plist keys + `INFOPLIST_PREPROCESS = YES`
+- Host plist keys (Step 4)
 
 ```swift
 CallerAPI.CallDirectory.configure(.init(
     appGroup: "group.com.yourco.app",
     extensionBundleID: "com.yourco.app.CallDirectory",
-    keychainAccessGroup: "$(AppIdentifierPrefix)com.yourco.app.shared"))
+    keychainAccessGroup: Bundle.main.object(forInfoDictionaryKey: "CallerAPIKeychainAccessGroup") as? String))
 CallerAPI.CallDirectory.scheduleDeferredSync(after: 60)
 ```
+
+Read the Keychain group from the `Info.plist` (Step 4), as above. Xcode fills in
+`$(AppIdentifierPrefix)` there, and not in Swift code.
 
 ---
 
@@ -98,18 +141,21 @@ struct LiveLookupExtension: LiveCallerIDLookupProtocol {
 }
 ```
 
-- Extension Info.plist: `com.apple.live-lookup`, `CFBundleExecutable`, `XPC!`
-- **Empty** extension entitlements for local dev signing
-- Add LCID sources to extension (not `Metering.swift`)
+- Extension Info.plist: `com.apple.live-lookup`, `CFBundleExecutable`, `XPC!`, and the two hosts in `NSPIRConfiguration`
+- Extension entitlements: an empty `<dict/>`. Only if you have your own hosts or call `setUserTierToken`, add the App Group there and name it as `CallerAPIAppGroup` in the Info.plist of the extension, because the extension reads both from it
+- Link **CallerAPILiveCallerID** to the extension. From the zip, compile `CallerAPILiveCallerID.swift`, `Configuration.swift`, `SharedStore.swift` and `Version.swift` from `ios-lcid/Sources/CallerAPILiveCallerID/` into it, and delete the line `import CallerAPILiveCallerID`
+- `PrivacyInfo.xcprivacy` of the template in the extension target only
 - Embed in host **Extensions** folder
 - Host plist: `CallerAPILiveLookupExtensionBundleID`, `CallerAPILCIDClientKey`, heartbeat task id
 
 ```swift
-CallerAPILiveCallerID.bootstrap(.init(
-    extensionIdentifier: "com.yourco.app.LiveLookup",
-    lcidClientKey: "YOUR_LCID_CLIENT_KEY",
-    heartbeatTaskIdentifier: "com.yourco.app.lcid.heartbeat",
-    appGroupIdentifier: "group.com.yourco.app"))
+if #available(iOS 18.0, *) {
+    CallerAPILiveCallerID.bootstrap(.init(
+        extensionIdentifier: "com.yourco.app.LiveLookup",
+        lcidClientKey: "YOUR_LCID_CLIENT_KEY",
+        heartbeatTaskIdentifier: "com.yourco.app.lcid.heartbeat",
+        appGroupIdentifier: "group.com.yourco.app"))
+}
 ```
 
 See [`../ios-lcid/INTEGRATION.md`](LIVE-CALLER-ID.md) for LCID API details.
@@ -144,7 +190,9 @@ Also add `CallerAPIKeychainAccessGroup` to the **Call Directory extension's** pl
 The extension reads it from its own bundle, and a mismatch between the two is the usual
 cause of a sync that succeeds and a block list that stays empty.
 
-**Info.plist Preprocessor = YES** on host and Call Directory extension.
+Leave **Preprocess Info.plist File** at its default, NO. Xcode fills in
+`$(AppIdentifierPrefix)` without it. The preprocessor cuts a line at `//`, so a
+URL in the file stops the build with `unable to read property list`.
 
 ---
 

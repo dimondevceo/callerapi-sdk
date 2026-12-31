@@ -50,13 +50,21 @@ public final class CallerAPI: @unchecked Sendable {
     /// the Android manifest meta-data. Without that fallback the Flutter and React
     /// Native bridges could never authenticate: they call straight through to
     /// `isSpam` and `lookupLabel` and have nowhere to pass a credential.
-    private func ensureInitialisedLocked() {
-        guard !initialised else { return }
-        initialiseLocked(with: CallerAPIConfig.fromInfoPlist())
+    @discardableResult
+    private func ensureInitialisedLocked() -> Int32 {
+        guard !initialised else { return 0 }
+        return initialiseLocked(with: CallerAPIConfig.fromInfoPlist())
     }
 
-    private func initialiseLocked(with config: CallerAPIConfig) {
-        guard !initialised else { return }
+    /// For the calls outside this class that need the core. It leaves the usage report alone.
+    /// Returns 0, or why the core did not start, for example -10 without credentials.
+    @discardableResult
+    static func ensureInitialised() -> Int32 {
+        shared.queue.sync { shared.ensureInitialisedLocked() }
+    }
+
+    private func initialiseLocked(with config: CallerAPIConfig) -> Int32 {
+        guard !initialised else { return 0 }
 
         // The core copies every string it is given, and treats an empty one as
         // absent, so an unset credential needs no special case here.
@@ -64,8 +72,8 @@ public final class CallerAPI: @unchecked Sendable {
         let apiBase = config.apiBase ?? ""
         let sdkKey = config.sdkKey ?? ""
         let sdkSecret = config.sdkSecret ?? ""
-        // The server checks a credential against the app it was issued to, so
-        // report the bundle id. iOS has no analogue of the Android signing digest.
+        // The server refuses another app only when the app check is on for the account,
+        // and it is off by default. iOS has no analogue of the Android signing digest.
         let bundleID = Bundle.main.bundleIdentifier ?? ""
 
         let rc = dir.withCString { dirPtr in
@@ -89,8 +97,8 @@ public final class CallerAPI: @unchecked Sendable {
         }
         initialised = rc == 0
 
-        // Say why. A missing credential pair otherwise produces an SDK that answers
-        // every lookup with "not spam" and reports nothing: the one failure a
+        // Say why. A missing credential pair otherwise produces an SDK whose `isSpam`
+        // says "not spam" to every number and reports nothing: the one failure a
         // customer causes themselves is the one that looks like success.
         //
         // Once, not per lookup. A failed init leaves `initialised` false, so every
@@ -100,7 +108,7 @@ public final class CallerAPI: @unchecked Sendable {
             initFailureLogged = true
             if rc == -10 {
                 os_log("""
-                    CallerAPI has no credentials, so every lookup will report "not spam". \
+                    CallerAPI has no credentials, so isSpam reports "not spam" and lookupLabel throws. \
                     Pass CallerAPIConfig(sdkKey:sdkSecret:) to configure, or set \
                     CallerAPISDKKey and CallerAPISDKSecret in the host Info.plist.
                     """, log: log, type: .error)
@@ -108,6 +116,7 @@ public final class CallerAPI: @unchecked Sendable {
                 os_log("CallerAPI init failed with code %{public}d", log: log, type: .error, rc)
             }
         }
+        return rc
     }
 
     deinit {
@@ -119,15 +128,16 @@ public final class CallerAPI: @unchecked Sendable {
     /// Supplies the credentials the SDK authenticates with, then starts metering.
     ///
     /// Call this once at launch, before the first lookup. Published artifacts
-    /// carry no credentials, so a lookup made before this fails with
-    /// `CallerAPIError` code -2.
+    /// carry no credentials. Without them here or in the Info.plist, `lookupLabel`
+    /// throws `CallerAPIError` code -1 and `isSpam` returns false. Code -2 means that
+    /// the SDK has credentials and could not sign in.
     ///
     /// - Parameters:
     ///   - config: credentials and timeouts from the CallerAPI dashboard.
     ///   - featureEnabled: whether the user has spam protection turned on.
     ///     Reported for billing, since only enabled devices are billable.
     public static func configure(_ config: CallerAPIConfig, featureEnabled: Bool = true) {
-        shared.queue.sync { shared.initialiseLocked(with: config) }
+        shared.queue.sync { _ = shared.initialiseLocked(with: config) }
         setMetering(featureEnabled: featureEnabled && isEntitled())
     }
 
@@ -137,9 +147,10 @@ public final class CallerAPI: @unchecked Sendable {
     /// Takes the credentials from the host `Info.plist` (`CallerAPISDKKey` and
     /// `CallerAPISDKSecret`), or from the build if they are compiled in. Use
     /// ``configure(_:featureEnabled:)`` to pass them in code instead. One of the two
-    /// is required: with neither, init fails and every lookup reports "not spam".
+    /// is required: with neither, init fails, `isSpam` returns false and
+    /// `lookupLabel` throws `CallerAPIError` code -1.
     public static func configure(featureEnabled: Bool = true) {
-        shared.queue.sync { shared.ensureInitialisedLocked() }
+        ensureInitialised()
         setMetering(featureEnabled: featureEnabled && isEntitled())
     }
 
@@ -315,8 +326,13 @@ public struct CallerAPIConfig: Sendable {
 
 public struct CallerAPIError: LocalizedError, Sendable {
     public let code: Int32
+    /// What is wrong when the Keychain is the cause of code -6, for example "Keychain status -34018".
+    let detail: String?
 
-    init(code: Int32) { self.code = code }
+    init(code: Int32, detail: String? = nil) {
+        self.code = code
+        self.detail = detail
+    }
 
     public var errorDescription: String? {
         switch code {
@@ -325,11 +341,11 @@ public struct CallerAPIError: LocalizedError, Sendable {
         case -3: return "CallerAPI: network error"
         case -4: return "CallerAPI: crypto error"
         case -5: return "CallerAPI: parse error"
-        case -6: return "CallerAPI: I/O error"
+        case -6: return "CallerAPI: I/O error" + (detail.map { ", \($0)" } ?? "")
         case -7: return "CallerAPI: session expired"
         case -8: return "CallerAPI: not found"
         case -9: return "CallerAPI: busy, answer unknown"
-        case -10: return "CallerAPI: no credentials — set CallerAPISDKKey and "
+        case -10: return "CallerAPI: no credentials. Set CallerAPISDKKey and "
             + "CallerAPISDKSecret in Info.plist, or pass CallerAPIConfig to configure"
         default: return "CallerAPI: unknown error (\(code))"
         }

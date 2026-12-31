@@ -13,7 +13,7 @@ ID and spam blocking on the incoming-call screen, backed by CallerAPI PIR at
 `api.callerapi.com`.
 
 > **Stuck on signing or entitlements?** Compare your files to
-> `ios/ExtensionTemplates/LiveLookup/` in your zip (empty entitlements for free-team dev).
+> `ios/ExtensionTemplates/LiveLookup/` in your zip (its entitlements are empty).
 
 ---
 
@@ -27,7 +27,8 @@ ID and spam blocking on the incoming-call screen, backed by CallerAPI PIR at
 - [ ] Extension **embedded** in host app; built by your scheme
 - [ ] Extension Info.plist: `EXExtensionPointIdentifier = com.apple.live-lookup`
   + `CFBundleExecutable = $(EXECUTABLE_NAME)`
-- [ ] Extension entitlements **empty** `<dict/>` for local Xcode-to-device dev signing
+  + `NSPIRConfiguration` with your two hosts
+- [ ] Extension entitlements: an empty `<dict/>`, or only the App Group (Step 5)
 - [ ] Host app: `CallerAPILiveCallerID.bootstrap(...)` once at launch (Step 3)
 - [ ] LCID **client key** from dashboard → SDK Analytics (Step 7)
 - [ ] Host Info.plist: `BGTaskSchedulerPermittedIdentifiers` + `UIBackgroundModes`
@@ -109,9 +110,23 @@ e.g. `LiveLookup`. Xcode generates a stub — replace it with the template in
        <key>EXExtensionPointIdentifier</key>
        <string>com.apple.live-lookup</string>
    </dict>
+   <key>NSPIRConfiguration</key>
+   <dict>
+       <key>PIRServerURL</key>
+       <string>https://pir.callerapi.com</string>
+       <key>PrivacyPassIssuerURL</key>
+       <string>https://pat.callerapi.com</string>
+   </dict>
    ```
+   `NSPIRConfiguration` tells iOS the two hosts. iOS 27.3 does not enforce it
+   yet. Apple says that a later release will. Then both keys are required, and
+   iOS ignores the hosts that the SDK passes. If you have a dedicated host set,
+   put your own hosts here (see [`PREREQUISITES.md`](PREREQUISITES.md)).
 3. Add the `CallerAPILiveCallerID` library to the **extension target's**
    "Frameworks and Libraries".
+4. Add `ExtensionTemplate/PrivacyInfo.xcprivacy` to the **extension target** only.
+   Apple wants a privacy manifest beside each binary, and the one of your app does
+   not cover the extension.
 
 That's the whole extension:
 
@@ -138,10 +153,10 @@ struct CallerAPILiveLookupExtension: LiveCallerIDLookupProtocol {
 >    ExtensionKit bundle needs `CFBundleExecutable = $(EXECUTABLE_NAME)` and
 >    `CFBundlePackageType = XPC!`. Missing `CFBundleExecutable` fails install with
 >    *"has missing or invalid CFBundleExecutable in its Info.plist"*.
-> 4. **Local dev signing:** leave the extension's `.entitlements` an empty
->    `<dict/>`. Do **not** add
->    `com.apple.developer.identitylookup.live-caller-id-lookup` until a paid-account
->    App Store build — otherwise signing fails with `amfid … -413`.
+> 4. **Signing:** leave the extension's `.entitlements` an empty `<dict/>`, or
+>    add only the App Group of Step 5. Xcode has no capability for Live Caller ID
+>    Lookup, and Apple's template for the extension sets no entitlement. An
+>    entitlement that your profile does not hold fails with `amfid … -413`.
 
 By default it points at production:
 
@@ -168,11 +183,13 @@ import CallerAPILiveCallerID
 
 let extID = "com.yourco.app.LiveLookup"   // extension bundle id
 
-CallerAPILiveCallerID.bootstrap(.init(
-    extensionIdentifier: extID,
-    lcidClientKey: "YOUR_LCID_CLIENT_KEY",              // dashboard → SDK Analytics
-    heartbeatTaskIdentifier: "com.yourco.app.lcid.heartbeat"  // Info.plist BGTask id
-))
+if #available(iOS 18.0, *) {
+    CallerAPILiveCallerID.bootstrap(.init(
+        extensionIdentifier: extID,
+        lcidClientKey: "YOUR_LCID_CLIENT_KEY",              // dashboard → SDK Analytics
+        heartbeatTaskIdentifier: "com.yourco.app.lcid.heartbeat"  // Info.plist BGTask id
+    ))
+}
 ```
 
 Add the heartbeat task id to the host app Info.plist (see Step 7). You do **not**
@@ -221,7 +238,7 @@ attach a real per-user token (recommended once you authenticate users):
    ```swift
    CallerAPILiveCallerID.appGroupIdentifier = "group.com.yourco.app"
    CallerAPILiveCallerID.setUserTierToken(myUserToken)
-   try await CallerAPILiveCallerID.refreshPIRParameters(forExtensionWithIdentifier: extID)
+   try await CallerAPILiveCallerID.reprovision(forExtensionWithIdentifier: extID)
    ```
 
 ---
@@ -252,8 +269,9 @@ Billing is **per active device** (devices that have the extension enabled). Step
 `bootstrap(_:)` already calls `configureMetering`, sends an initial heartbeat,
 and registers the background heartbeat task when you pass `heartbeatTaskIdentifier`.
 
-> **Not optional if you want billing.** Without a client key the device is never
-> counted and the **SDK Analytics dashboard stays at zero**.
+> **Not optional if you want billing.** Without a client key, a phone that uses only
+> Live Caller ID is never counted. A phone that also signs in for in-app lookups is
+> counted without the key, but the count is not exact.
 
 **Provision a client key:** CallerAPI dashboard → **SDK Analytics → New app**,
 platform **iOS**, **host app bundle id**. Pass the returned key as `lcidClientKey`
@@ -315,13 +333,14 @@ Ship **all three** on iOS: host lookups (`ios/Sources/`), **Call Directory** (`i
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| `amfid … -413 "No matching profile found"` | LCID entitlement on wrong team/profile | Empty extension `.entitlements` for local dev (Step 2) |
+| `amfid … -413 "No matching profile found"` | An entitlement that the profile does not hold | Empty extension `.entitlements` (Step 2) |
 | Install fails: *"has missing or invalid CFBundleExecutable"* | Incomplete extension Info.plist | Add `CFBundleExecutable`, `CFBundlePackageType = XPC!` (Step 2) |
 | LCID toggle never appears in Settings | iOS < 18, extension not embedded, or bundle id not nested | iOS 18 device; embed extension; nest bundle id (Step 2) |
 | Build error `Missing package product 'CallerAPILiveCallerID'` | Stale SPM resolution | Re-resolve packages; clear DerivedData; or copy `ios-lcid/Sources/` directly into your target, and then link **CallKit** on that target yourself (see the row below) |
 | Every call fails with Cocoa 4099, and `bootstrap look-up: xpc_error=[3: No such process]` in Console | CallKit is not loaded in the host process | The package and podspec link it for you. Only a target built from copied sources has to add **CallKit.framework** by hand |
 | Dashboard SDK Analytics stays at **0** | No client key or heartbeat not wired | Provision key (Step 7); confirm `bootstrap` runs on launch |
-| Heartbeat `401 unknown_client` / `403 bundle_mismatch` | Wrong key or client bundle id ≠ app | Re-copy key; dashboard bundle id = host app exactly (Step 7) |
+| Heartbeat `401 unknown_client` | Wrong client key | Copy the key again (Step 7) |
+| Heartbeat `403 bundle_mismatch` | CallerAPI switched on the app check for you, and it expects another bundle id | Send us the bundle id of the host app |
 | Requests go to `http://www.example.com/config` | Extension isn't providing context | `@main` + `LiveCallerIDLookupProtocol`; `com.apple.live-lookup` (Step 2) |
 | `failed to fetch token key` / `server error` | Relay can't reach issuer | Confirm relay enrollment; `tokenIssuerURL` = `https://pat.callerapi.com` |
 | Extension never fires on a call | Disabled in Settings, or not iOS 18 | `waitUntilEnabled` + `openSettings()`; real device + real call |

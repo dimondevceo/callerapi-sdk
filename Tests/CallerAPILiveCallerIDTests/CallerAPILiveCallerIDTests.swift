@@ -108,14 +108,14 @@ final class SharedStoreTests: XCTestCase {
 
     func testInfoPlistEndpointOverridesAreRead() throws {
         let bundle = try makeBundle([
-            "CallerAPILCIDServiceURL": "https://pir-eset.callerapi.com",
-            "CallerAPILCIDTokenIssuerURL": "https://pat-eset.callerapi.com",
+            "CallerAPILCIDServiceURL": "https://pir-yourco.callerapi.com",
+            "CallerAPILCIDTokenIssuerURL": "https://pat-yourco.callerapi.com",
         ])
         let overrides = try XCTUnwrap(
             CallerAPILiveCallerIDConfiguration.endpointOverrides(in: bundle)
         )
-        XCTAssertEqual(overrides.serviceURL?.absoluteString, "https://pir-eset.callerapi.com")
-        XCTAssertEqual(overrides.tokenIssuerURL?.absoluteString, "https://pat-eset.callerapi.com")
+        XCTAssertEqual(overrides.serviceURL?.absoluteString, "https://pir-yourco.callerapi.com")
+        XCTAssertEqual(overrides.tokenIssuerURL?.absoluteString, "https://pat-yourco.callerapi.com")
     }
 
     func testInfoPlistWithoutKeysKeepsSharedDefaults() throws {
@@ -128,19 +128,19 @@ final class SharedStoreTests: XCTestCase {
     func testInfoPlistRejectsBlankAndNonHTTPSValues() throws {
         let bundle = try makeBundle([
             "CallerAPILCIDServiceURL": "   ",
-            "CallerAPILCIDTokenIssuerURL": "http://pat-eset.callerapi.com",
+            "CallerAPILCIDTokenIssuerURL": "http://pat-yourco.callerapi.com",
         ])
         XCTAssertNil(CallerAPILiveCallerIDConfiguration.endpointOverrides(in: bundle))
     }
 
     func testInfoPlistTrimsSurroundingWhitespace() throws {
         let bundle = try makeBundle([
-            "CallerAPILCIDServiceURL": "  https://pir-eset.callerapi.com\n",
+            "CallerAPILCIDServiceURL": "  https://pir-yourco.callerapi.com\n",
         ])
         let overrides = try XCTUnwrap(
             CallerAPILiveCallerIDConfiguration.endpointOverrides(in: bundle)
         )
-        XCTAssertEqual(overrides.serviceURL?.absoluteString, "https://pir-eset.callerapi.com")
+        XCTAssertEqual(overrides.serviceURL?.absoluteString, "https://pir-yourco.callerapi.com")
         XCTAssertNil(overrides.tokenIssuerURL)
     }
 

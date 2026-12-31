@@ -27,5 +27,12 @@
 		<key>EXExtensionPointIdentifier</key>
 		<string>com.apple.live-lookup</string>
 	</dict>
+	<key>NSPIRConfiguration</key>
+	<dict>
+		<key>PIRServerURL</key>
+		<string>https://pir.callerapi.com</string>
+		<key>PrivacyPassIssuerURL</key>
+		<string>https://pat.callerapi.com</string>
+	</dict>
 </dict>
 </plist>

@@ -125,8 +125,9 @@ public enum CallerAPILiveCallerID {
     /// presents it to the Privacy Pass issuer. Call this from the host app
     /// after the user authenticates. Requires ``appGroupIdentifier`` to be set.
     ///
-    /// After changing the token, call ``refreshPIRParameters(forExtensionWithIdentifier:)``
-    /// (or ``reset(forExtensionWithIdentifier:)``) so the system re-reads it.
+    /// After changing the token, call
+    /// ``reprovision(forExtensionWithIdentifier:clearCachedLookups:)`` so the
+    /// system re-reads it.
     public static func setUserTierToken(_ token: Data) {
         guard let appGroup = appGroupIdentifier else { return }
         SharedStore.setUserTierToken(token, appGroup: appGroup)
@@ -221,8 +222,11 @@ public enum CallerAPILiveCallerID {
     }
 
     /// Asks the system to refetch PIR parameters (dataset size, config hash)
-    /// from the CallerAPI backend. Call after you change the user-tier token or
-    /// learn (e.g. via push) that server-side parameters changed.
+    /// from the CallerAPI backend. Call after you learn (e.g. via push) that
+    /// server-side parameters changed.
+    ///
+    /// This does **not** re-read the user-tier token. After you change it, call
+    /// ``reprovision(forExtensionWithIdentifier:clearCachedLookups:)``.
     ///
     /// This does **not** drop a cached identity. A first lookup that returned
     /// empty stays empty until ``reset(forExtensionWithIdentifier:)``.

@@ -10,11 +10,12 @@ Automated wiring: `setup_callerapi_ios.sh` in the RN/Flutter package (recommende
 
 | File | Role |
 | --- | --- |
-| `CallDirectoryHandler.swift` | Extension entry (`CALLERAPI_BRIDGING_ONLY`) |
+| `CallDirectoryHandler.swift` | Extension entry |
 | `AppConfig.swift` | App group + extension bundle id |
-| `Bridge.h` | C core bridging |
+| `Bridge.h` | C core bridging, for the zip only |
 | `Info.plist` | CallKit NSExtension |
 | `CallDirectoryExtension.entitlements` | App Group + Keychain |
+| `PrivacyInfo.xcprivacy` | Apple's privacy manifest, for the extension target only |
 | `Host.entitlements` | Same groups on **host** app |
 
 ---
@@ -22,13 +23,33 @@ Automated wiring: `setup_callerapi_ios.sh` in the RN/Flutter package (recommende
 ## Manual Xcode checklist
 
 1. **Call Directory Extension** target — `com.yourco.app.CallDirectory`
-2. Copy template files; link **CallerAPI.xcframework** + **CallKit** + `CallDirectory.swift` + `CallerAPI.swift` + `Entitlement.swift`
-3. Bridging header, `CALLERAPI_BRIDGING_ONLY`, `-lz`, Info.plist Preprocessor **YES**
-4. Host + extension **same** App Group + Keychain entitlements
-5. Embed in host **PlugIns** (not ExtensionKit)
-6. Info.plist keys — see the table below. Getting the target wrong is the usual
+2. Copy template files
+3. Link the SDK to the extension. See [Link the SDK](#link-the-sdk)
+4. `PrivacyInfo.xcprivacy` in **Copy Bundle Resources** of the extension, not of the host
+5. Host + extension **same** App Group + Keychain entitlements
+6. Embed in host **PlugIns** (not ExtensionKit)
+7. Info.plist keys — see the table below. Getting the target wrong is the usual
    cause of "sync OK, empty list"
-7. **Settings → Phone** → enable Call Directory → `syncCallDirectory()` / `CallDirectory.sync()`
+8. **Settings → Phone** → enable Call Directory → `syncCallDirectory()` / `CallDirectory.sync()`
+
+---
+
+## Link the SDK
+
+The extension is a separate binary, so it needs the SDK too. Link it in the same way
+as in the host app.
+
+- **Swift Package Manager:** select the extension target, open **General**, and add
+  **CallerAPI** under **Frameworks and Libraries**.
+- **CocoaPods:** give the extension a target of its own with `pod 'CallerAPI'`. Step 1 of
+  [`IOS-FULL-INTEGRATION.md`](IOS-FULL-INTEGRATION.md) has the whole Podfile.
+- **Zip:** link **CallerAPI.xcframework** + **CallKit**, and compile `CallDirectory.swift`,
+  `CallerAPI.swift` and `Entitlement.swift` into the extension. Set `Bridge.h` as the
+  bridging header, the compilation condition `CALLERAPI_BRIDGING_ONLY`, and `-lz`. Delete
+  the line `import CallerAPI` from `CallDirectoryHandler.swift`.
+
+With the package or the pod, do not link `CallerAPI.xcframework` by hand and do not compile
+the SDK sources. The build then has the core twice and stops.
 
 ---
 
@@ -40,7 +61,7 @@ whichever process reads it.
 | Key | Target | Read by |
 | --- | --- | --- |
 | `CallerAPISDKKey`, `CallerAPISDKSecret` | Host | The host app, to authenticate |
-| `CallerAPIKeychainAccessGroup` | **Extension** | `CallDirectoryHandler.swift`, to find the at-rest key |
+| `CallerAPIKeychainAccessGroup` | Host and **extension**, the same value | The `configure` call of your app and `CallDirectoryHandler.swift`, to share the key of the list. Write `$(AppIdentifierPrefix)com.yourco.app.shared`. Xcode fills in the prefix here, and not in Swift code |
 | `CallerAPIAppGroup` | Host | Live Caller ID only. The native Call Directory path takes the group from `AppConfig.swift` |
 | `CallerAPICallDirectoryExtensionBundleID` | Host | The Flutter and React Native bootstrap only. Native builds take it from `AppConfig.swift` |
 | `CallerAPICallDirectorySliceIndex`, `CallerAPICallDirectorySliceCount` | **Extension** | `CallDirectoryHandler.swift`, to pick its slice of the list. Default 0 of 1. See [More entries](#more-entries) |
@@ -78,7 +99,7 @@ extensions load what the host app downloaded.
 CallerAPI.CallDirectory.configure(.init(
     appGroup: "group.com.yourco.app",
     extensionBundleID: "com.yourco.app.CallDirectory",
-    keychainAccessGroup: "$(AppIdentifierPrefix)com.yourco.app.shared",
+    keychainAccessGroup: Bundle.main.object(forInfoDictionaryKey: "CallerAPIKeychainAccessGroup") as? String,
     includeRanges: true,
     additionalExtensionBundleIDs: ["com.yourco.app.CallDirectory2"]))
 ```
@@ -92,7 +113,8 @@ CallerAPI.CallDirectory.configure(.init(
 3. In Xcode, duplicate the `CallDirectoryExtension` target. Set the new bundle id
    on the copy.
 4. Make sure that the copy has the same files and settings as the first
-   extension. The checklist above lists them.
+   extension. The checklist above lists them. With CocoaPods, give the copy a
+   target in the Podfile too.
 5. Give the copy its own Info.plist. Set `CallerAPICallDirectorySliceIndex` to 1.
    The third extension gets 2, and so on.
 6. In the Info.plist of every extension, set `CallerAPICallDirectorySliceCount`
@@ -114,8 +136,9 @@ others.
 | Symptom | Fix |
 | --- | --- |
 | Toggle missing | Paid team; PlugIns embed; nested bundle id |
-| Sync OK, empty list | Host and extension disagree on `CallerAPIKeychainAccessGroup` or the App Group. Filter the device console for subsystem `com.callerapi.sdk`: the extension logs the failure |
+| Empty list | SDK 1.11.1 or earlier: update the SDK, because its extension could not open the list. Else the host and the extension disagree on `CallerAPIKeychainAccessGroup` or the App Group. Filter the device console for `Call Directory`: the app logs a failed sync, and the extension a failed load |
+| `Redefinition of module 'CallerAPICCore'`, or `Multiple commands produce` with `module.modulemap` | The extension links `CallerAPI.xcframework` by hand and the app uses the package or the pod. Remove it. See [Link the SDK](#link-the-sdk) |
 | Linker `_inflate` | `-lz` on extension |
-| `callerapi_*` undefined | xcframework + Bridge.h |
+| `callerapi_*` undefined | The extension does not link the SDK. See [Link the SDK](#link-the-sdk) |
 | Log says the list is longer than the extensions load | Add an extension. See [More entries](#more-entries) |
 | Load fails with -5 (`CALLERAPI_ERR_PARSE`) | Set `CallerAPICallDirectorySliceIndex` from 0 to `CallerAPICallDirectorySliceCount` - 1 |

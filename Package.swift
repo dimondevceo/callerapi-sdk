@@ -37,6 +37,10 @@ let package = Package(
             dependencies: ["CallerAPICCore"],
             path: "Sources/CallerAPI",
             exclude: ["Bridge.h"],
+            // Apple's privacy manifest. In step with ios/Package.swift.
+            resources: [
+                .copy("PrivacyInfo.xcprivacy"),
+            ],
             linkerSettings: [
                 // zlib (gzip transfer-encoding) comes from the iOS SDK. curl and
                 // mbedTLS are already inside the xcframework, so they are not here.

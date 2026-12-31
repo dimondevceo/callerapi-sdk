@@ -255,7 +255,9 @@ typedef void (*callerapi_calldir_cb)(int64_t number, void *user);
 /*
  * Decrypt the at-rest blob written by callerapi_calldir_sync and emit every
  * number via cb. Offline (no network, no session), safe to run inside the
- * memory-constrained Call Directory extension.
+ * memory-constrained Call Directory extension: the memory it needs does not grow
+ * with the list. A damaged blob emits nothing (CALLERAPI_ERR_CRYPTO). After
+ * CALLERAPI_ERR_IO, drop the numbers you got, because the list is not complete.
  *   blob_path - same path passed as out_path to callerapi_calldir_sync.
  * A version 2 blob gives every number of every range too, with no limit. To
  * share the list between extensions or to limit one extension, use

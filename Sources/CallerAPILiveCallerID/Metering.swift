@@ -27,6 +27,7 @@ private final class MeteringStore: @unchecked Sendable {
     private var _endpoint = URL(string: "https://api.callerapi.com/api/lcid/heartbeat")!
     private var _enabled = true
     private var _registeredTaskIdentifiers = Set<String>()
+    private var _tierTokenRefresh: Task<Void, Never>?
 
     private static let intervalKey = "com.callerapi.lcid.heartbeatIntervalHours"
     private static let attestRequestedKey = "com.callerapi.lcid.attestRequested"
@@ -78,6 +79,13 @@ private final class MeteringStore: @unchecked Sendable {
     var enabled: Bool {
         get { lock.withLock { _enabled } }
         set { lock.withLock { _enabled = newValue } }
+    }
+
+    /// The refresh that a changed tier token started, so that a background task
+    /// can wait for it.
+    var tierTokenRefresh: Task<Void, Never>? {
+        get { lock.withLock { _tierTokenRefresh } }
+        set { lock.withLock { _tierTokenRefresh = newValue } }
     }
 
     /// Server-advertised cadence, persisted so a cold launch schedules the right
@@ -348,10 +356,13 @@ public extension CallerAPILiveCallerID {
         if let tierToken = json["lcid_tier_token"] as? String,
            adoptTierToken(tierToken),
            let ext = s.extensionIdentifier {
-            // The system caches the extension context, so a changed token only takes
-            // effect after a refresh. Without this the first month of a new client's
-            // issuance would land in the shared bucket.
-            Task { try? await refreshPIRParameters(forExtensionWithIdentifier: ext) }
+            // iOS caches the extension context, which holds the token.
+            // `refreshPIRParameters` alone does not read it again, so run the full
+            // sequence. It waits for CallDirectory, which is not ready in the first
+            // seconds of a process that a background refresh started.
+            s.tierTokenRefresh = Task {
+                await prewarmIfEnabled(extensionIdentifier: ext, reason: "tier token")
+            }
         }
 
         let result = HeartbeatResult(
@@ -471,6 +482,9 @@ public extension CallerAPILiveCallerID {
                     meteringEnabled: MeteringStore.shared.enabled
                 ) {
                     ok = (try? await sendHeartbeat()) != nil
+                    // iOS can suspend the app when the task completes, and the next
+                    // heartbeat does not refresh again for the same token.
+                    await MeteringStore.shared.tierTokenRefresh?.value
                 } else {
                     ok = true
                 }
@@ -478,6 +492,9 @@ public extension CallerAPILiveCallerID {
             }
             task.expirationHandler = {
                 work.cancel()
+                // A refresh that did not return by now is not waited for again.
+                // Kept, it would hold every later task until iOS ends that one too.
+                MeteringStore.shared.tierTokenRefresh = nil
                 // Report failure so the scheduler knows the window was not enough.
                 if completed.claim() { task.setTaskCompleted(success: false) }
             }

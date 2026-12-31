@@ -32,7 +32,7 @@ LCID-only sample in [`Example/`](Example/README.md) is for SDK development, not 
 
 Portal: enable **App Groups** + **Keychain Sharing** on host and Call Directory App IDs.
 
-Live Lookup extension: **empty** `.entitlements` for local Xcode-to-device dev; add Live Caller ID Lookup capability for App Store builds.
+Live Lookup extension: **empty** `.entitlements`, or only the App Group (§4). Xcode 26.6 has no capability for Live Caller ID Lookup. If Apple's approval mail asks for one, do what the mail says.
 
 ## 3. Relay enrollment (App Store / TestFlight)
 
@@ -57,16 +57,30 @@ no custom build of the SDK. Set two Info.plist keys on your app target:
 
 ```xml
 <key>CallerAPILCIDServiceURL</key>
-<string>https://pir-eset.callerapi.com</string>
+<string>https://pir-yourco.callerapi.com</string>
 <key>CallerAPILCIDTokenIssuerURL</key>
-<string>https://pat-eset.callerapi.com</string>
+<string>https://pat-yourco.callerapi.com</string>
+```
+
+Put the same two hosts into the Info.plist of your Live Lookup **extension**. A
+later iOS release reads them only there:
+
+```xml
+<key>NSPIRConfiguration</key>
+<dict>
+    <key>PIRServerURL</key>
+    <string>https://pir-yourco.callerapi.com</string>
+    <key>PrivacyPassIssuerURL</key>
+    <string>https://pat-yourco.callerapi.com</string>
+</dict>
 ```
 
 On Flutter and React Native, set `CALLERAPI_LCID_SERVICE_URL` and
-`CALLERAPI_LCID_TOKEN_ISSUER_URL` before `pod install` and the hook writes both
-keys for you. In Swift you can also call
+`CALLERAPI_LCID_TOKEN_ISSUER_URL` before you run `setup_callerapi_ios.sh`. The
+script writes the hosts into both files, and a later run without the variables
+keeps them. In Swift you can also call
 `CallerAPILiveCallerID.setEndpoints(serviceURL:tokenIssuerURL:)`, which
-overrides the Info.plist and suits a staging build.
+overrides the keys of the app target and suits a staging build.
 
 Apple requires all three URLs to be **bare subdomains** (HTTPS, port 443, no path, no trailing slash) — path-style URLs were dropped in iOS/macOS 26.4. The SDK defaults comply.
 
@@ -84,7 +98,7 @@ Default integration works without `setUserTierToken` (single-tier token bundled)
 ## 5. App Store review & privacy
 
 - SDK ships `PrivacyInfo.xcprivacy` (no tracking)
-- Host app needs its own privacy manifest (RN/Flutter setup script adds Device ID `35F9.1`)
+- Host app and each extension need their own privacy manifest (the extension templates have one, and the RN/Flutter setup script adds what is missing)
 - PIR path is privacy-preserving by construction — note in review
 
 ## 6. What you cannot observe

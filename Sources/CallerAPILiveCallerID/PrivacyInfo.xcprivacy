@@ -26,7 +26,8 @@
       Required-reason APIs: UserDefaults, used to read/write the App Group
       container that shares the per-user tier token between the host app and the
       extension, to cache the metering fallback id, and to remember this app's own
-      App Attest key identifier. All are this app's own data, so reason CA92.1.
+      App Attest key identifier. 1C8F.1 is Apple's reason for the App Group, CA92.1
+      the one for the app's own defaults.
     -->
     <key>NSPrivacyTracking</key>
     <false/>
@@ -55,6 +56,7 @@
             <key>NSPrivacyAccessedAPITypeReasons</key>
             <array>
                 <string>CA92.1</string>
+                <string>1C8F.1</string>
             </array>
         </dict>
     </array>

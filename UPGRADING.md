@@ -12,6 +12,177 @@ Downloading a package does not grant a licence to use it: the SDK authenticates
 to the CallerAPI service with the credentials issued under your subscription. See
 `LICENSE`.
 
+## Every iPhone app with Call Directory: update the SDK, or the list stays empty
+
+Up to 1.11.1, the Call Directory extension could not open the block list that the app had
+downloaded, so it loaded no number. The error stood only in the log of the extension.
+Live Caller ID on iOS 18 was not affected. An SDK archive that we built for one customer,
+with the keys compiled in, could open the list.
+
+Update the SDK to a version after 1.11.1 and release your app. In a React Native, Flutter,
+or CocoaPods app, then run `cd ios && pod install && cd ..`. No code change is needed. Each
+phone gets the list with the first sync after the update.
+
+A native app may still have this line from our old guide:
+
+```swift
+keychainAccessGroup: "$(AppIdentifierPrefix)com.yourco.app.shared"
+```
+
+Xcode does not fill in `$(AppIdentifierPrefix)` in Swift code. The SDK now takes the value
+from `CallerAPIKeychainAccessGroup` in the Info.plist of your app instead. Change the line
+all the same:
+
+```swift
+keychainAccessGroup: Bundle.main.object(forInfoDictionaryKey: "CallerAPIKeychainAccessGroup") as? String
+```
+
+The Info.plist of your app needs that key too, with the same value as in the extension. An
+old guide named it for the extension only. Without it, an app that has another Keychain
+group first in its entitlements stores the key of the list where the extension does not
+find it:
+
+```xml
+<key>CallerAPIKeychainAccessGroup</key>
+<string>$(AppIdentifierPrefix)com.yourco.app.shared</string>
+```
+
+To check, open the Console app on a Mac, select the iPhone, and turn on **Action → Include
+Info Messages**. Filter for `CallDirectory`, as one word, and start your app. The code of
+our guide starts the sync 60 seconds after the launch. After it, the extension says how
+many numbers it loaded.
+
+## Every iPhone app with Live Caller ID: add two hosts to the extension
+
+Add these keys in your own project. An SDK update alone does not add them, because
+the Info.plist of the extension belongs to your app.
+
+Apple wants the two hosts of Live Caller ID Lookup in the Info.plist of the
+extension. iOS 27.3 does not enforce this yet. Apple says that a later release
+will. Then both keys are required, and iOS ignores the hosts that the SDK passes.
+See [Apple's onboarding page](https://github.com/apple/pir-service-example/blob/main/Sources/PIRService/PIRService.docc/Onboarding.md).
+
+Open the Info.plist of your Live Lookup **extension**, not the one of your app. In
+a React Native or Flutter app it is `ios/LiveLookupExtension/Info.plist`. Add this
+at the top level:
+
+```xml
+<key>NSPIRConfiguration</key>
+<dict>
+    <key>PIRServerURL</key>
+    <string>https://pir.callerapi.com</string>
+    <key>PrivacyPassIssuerURL</key>
+    <string>https://pat.callerapi.com</string>
+</dict>
+```
+
+- **You have your own hosts**, such as `pir-yourco.callerapi.com`: use them here.
+  They must be the hosts that your app uses today.
+- A value is `https://` and the host. Apple allows no path, no port, and no slash
+  at the end.
+- On React Native and Flutter, the setup script adds the keys. Update the SDK to a
+  version after 1.11.1. On Flutter, then run `cd ios && pod install && cd ..`, because
+  `ios/.symlinks` holds the old script until then. Now run the setup script
+  again. The new script keeps what your app has. The script of 1.11.1 and
+  earlier does not: it replaces the extension folders and the entitlements file of your
+  app.
+- **You ran the setup script of 1.11.1 or earlier more than once?** Then your Live
+  Lookup extension has lost the App Group. A run of the new script sets it again. It
+  cannot bring back a right of your own, such as push. Check the entitlements file
+  of your app.
+- If the build then stops with `unable to read property list`, **Preprocess
+  Info.plist File** is on for that target. Turn it off. Our guides up to 1.11.1 told
+  native apps to turn it on, and it is not needed.
+- The keys reach a phone only with an update of your app. Release it before Apple
+  enforces the rule.
+
+## React Native and Flutter on iOS: repair the privacy manifest of your app
+
+Do this before your next upload to App Store Connect. An SDK update alone does not
+repair the file, because it belongs to your app.
+
+The setup script of 1.11.1 and earlier wrote a `PrivacyInfo.xcprivacy` that names the
+category `NSPrivacyAccessedAPICategoryDeviceIdentifier`. Apple has no such category
+and says that App Store Connect rejects an app with an invalid manifest. The mail from
+Apple has the code `ITMS-91056`. See
+[Apple's technote](https://developer.apple.com/documentation/technotes/tn3181-debugging-invalid-privacy-manifest).
+
+Look for the entry from the root of your app. No output means that you have nothing to
+do:
+
+```bash
+grep -rl --include=PrivacyInfo.xcprivacy NSPrivacyAccessedAPICategoryDeviceIdentifier ios
+```
+
+**With the script:** update the SDK to a version after 1.11.1. On Flutter, then run
+`cd ios && pod install && cd ..`, because `ios/.symlinks` holds the old script until
+then. Now run the setup script again. It replaces that entry and keeps the rest of the
+file. Run the `grep` again to check it. Do not run the script of 1.11.1 or earlier again,
+because it writes the wrong file again.
+
+**By hand, with any version:** delete the `<dict>` with that category and add these two to
+`NSPrivacyAccessedAPITypes`. If a category is in the list already, add only the missing
+reasons to it.
+
+```xml
+<dict>
+    <key>NSPrivacyAccessedAPIType</key>
+    <string>NSPrivacyAccessedAPICategoryFileTimestamp</string>
+    <key>NSPrivacyAccessedAPITypeReasons</key>
+    <array>
+        <string>C617.1</string>
+    </array>
+</dict>
+<dict>
+    <key>NSPrivacyAccessedAPIType</key>
+    <string>NSPrivacyAccessedAPICategoryUserDefaults</string>
+    <key>NSPrivacyAccessedAPITypeReasons</key>
+    <array>
+        <string>CA92.1</string>
+        <string>1C8F.1</string>
+    </array>
+</dict>
+```
+
+You do not have to add the Device ID that the SDK collects. The manifest inside the SDK
+names it.
+
+The old script also replaced a manifest that your app had before. If yours named more,
+such as collected data, take those entries back from your version control.
+
+## Every iPhone app with a CallerAPI extension: add a privacy manifest to the extension
+
+Apple wants a `PrivacyInfo.xcprivacy` beside each binary that uses an API on its list.
+The manifest of your app does not cover an extension. See
+[Apple's page](https://developer.apple.com/documentation/bundleresources/describing-use-of-required-reason-api).
+Our extension templates up to 1.11.1 had no such file. An SDK update alone does not add
+it, because the extension belongs to your app.
+
+- **React Native and Flutter:** update the SDK to a version after 1.11.1. On Flutter, then
+  run `cd ios && pod install && cd ..`. Now run the setup script again. It adds the file to
+  `LiveLookupExtension` and `CallDirectoryExtension`. A manifest that is there already
+  stays as it is.
+- **Native app:** copy the file from the SDK repository, from `ExtensionTemplate/` for Live
+  Caller ID and from `CallDirectoryExtension/` for Call Directory. In Xcode, add each file
+  to the target of that extension only.
+- **An extension that you added yourself**, such as a second Call Directory extension: the
+  script does not know it. Select `CallDirectoryExtension/PrivacyInfo.xcprivacy` in Xcode
+  and tick that target too, under **Target Membership**.
+- **Your app compiles the SDK sources itself**, from our archive: add the entries of
+  `ios/Sources/PrivacyInfo.xcprivacy` to the manifest of your app.
+
+The `CallerAPI` package for Swift Package Manager and CocoaPods now has a manifest of its
+own. You do nothing for it. Your build then holds one more small bundle,
+`CallerAPI_CallerAPI.bundle` or `CallerAPI.bundle`, with only that file.
+
+To check, build for Release and look into the app:
+
+```bash
+find YourApp.app/PlugIns YourApp.app/Extensions -name PrivacyInfo.xcprivacy
+```
+
+The list must hold one file directly in each `.appex`.
+
 ## Upgrading to 1.8.0 from 1.7.x: Android blocks the first spam call
 
 Source-compatible. Change the version number and rebuild. Nothing else is required.

@@ -17,7 +17,7 @@
 # would lint clean under --quick and then ship a pod with no sources in it.
 Pod::Spec.new do |s|
   s.name         = 'CallerAPILiveCallerID'
-  s.version      = '1.11.1'
+  s.version      = '1.11.2'
   s.summary      = 'iOS 18+ Live Caller ID Lookup integration for CallerAPI.'
   s.description  = <<~DESC
     Participates in Apple's Live Caller ID Lookup: the system privately queries
@@ -37,7 +37,9 @@ Pod::Spec.new do |s|
     :tag => s.version.to_s
   }
 
-  s.platform              = :ios, '18.0'
+  # The floor of the Swift package. An app that also has Call Directory runs on
+  # iOS before 18, and every iOS 18 API in the sources is behind `@available`.
+  s.platform              = :ios, '13.0'
   s.swift_versions        = ['5.9']
   s.source_files          = 'Sources/CallerAPILiveCallerID/**/*.swift'
   s.resource_bundles      = {
@@ -49,4 +51,9 @@ Pod::Spec.new do |s|
   # customer's app rather than here — so it is declared explicitly.
   s.frameworks            = 'Foundation', 'UIKit', 'IdentityLookup', 'BackgroundTasks',
                             'DeviceCheck', 'CryptoKit', 'CallKit'
+
+  # As in CallerAPI.podspec. CocoaPods does not count the Live Caller ID extension as
+  # an app extension today (xcodeproj 1.27.0). If it starts to, Metering.swift stops
+  # the build on Xcode 16, because it registers a background task.
+  s.pod_target_xcconfig   = { 'APPLICATION_EXTENSION_API_ONLY' => 'NO' }
 end

@@ -22,9 +22,13 @@ ios/
 
 ---
 
+With Swift Package Manager or CocoaPods, skip Steps 1 and 2. The package brings the
+framework and the sources, and a second copy stops the build.
+
 ## Step 1 — Add the framework
 
-Drag **`CallerAPI.xcframework`** → **Embed & Sign**. Add **`libz.tbd`** (`-lz`).
+Drag **`CallerAPI.xcframework`** → **Do Not Embed**. It is a static library. Add
+**`libz.tbd`** (`-lz`).
 
 ## Step 2 — Add Swift sources
 
@@ -32,10 +36,13 @@ Drag **`Sources/`** into your project. Set **Objective-C Bridging Header** to `B
 
 Include **`CallDirectory.swift`** — required for the Call Directory extension path.
 
+If your app has a privacy manifest already, leave `PrivacyInfo.xcprivacy` out of the
+target and copy its entries into yours. Two files with that name stop the build.
+
 ## Step 3 — Initialize at launch
 
-Pass the credentials from your dashboard. The published package carries none, so
-a lookup made without them fails with code `-2`:
+The published package carries no credentials. Without them, `lookupLabel` throws code
+`-1` and `isSpam` returns `false`. Pass the pair from your dashboard:
 
 ```swift
 CallerAPI.configure(
@@ -45,9 +52,8 @@ CallerAPI.BackgroundSync.register()
 ```
 
 You can put the pair in the host `Info.plist` as `CallerAPISDKKey` and
-`CallerAPISDKSecret` instead, which is what makes lookups work through Flutter and
-React Native. `configure(featureEnabled:)` with no config is for per-customer builds
-that have credentials compiled in; on SwiftPM or CocoaPods it cannot authenticate.
+`CallerAPISDKSecret` instead. `configure(featureEnabled:)` with no config reads them
+from there, and so do Flutter and React Native.
 
 ## Step 4 — Lookups
 
@@ -67,9 +73,13 @@ Follow [`CALL-DIRECTORY-XCODE.md`](CALL-DIRECTORY-XCODE.md) or [`IOS-FULL-INTEGR
 CallerAPI.CallDirectory.configure(.init(
     appGroup: "group.com.yourco.app",
     extensionBundleID: "com.yourco.app.CallDirectory",
-    keychainAccessGroup: "$(AppIdentifierPrefix)com.yourco.app.shared"))
+    keychainAccessGroup: Bundle.main.object(forInfoDictionaryKey: "CallerAPIKeychainAccessGroup") as? String))
 CallerAPI.CallDirectory.scheduleDeferredSync(after: 60)
 ```
+
+Set `CallerAPIKeychainAccessGroup` to `$(AppIdentifierPrefix)com.yourco.app.shared` in the
+`Info.plist` of the app and of the extension. Xcode fills in the prefix there, and not in
+Swift code.
 
 Enable in **Settings → Phone → Call Blocking & Identification**, then sync.
 
@@ -79,7 +89,7 @@ Enable in **Settings → Phone → Call Blocking & Identification**, then sync.
 
 ## Step 7 — Info.plist
 
-See [`IOS-FULL-INTEGRATION.md`](IOS-FULL-INTEGRATION.md#step-4--host-infoplist-complete). Set **Info.plist Preprocessor = YES** on host and Call Directory extension.
+See [`IOS-FULL-INTEGRATION.md`](IOS-FULL-INTEGRATION.md#step-4--host-infoplist-complete).
 
 ## React Native / Flutter
 
@@ -93,6 +103,6 @@ Automated by `setup_callerapi_ios.sh`. The guide ships inside each wrapper packa
 | Issue | Fix |
 | --- | --- |
 | `Undefined symbol: _inflate` | Add `libz.tbd` |
-| `Undefined symbol: _callerapi_*` | Embed xcframework + bridging header |
+| `Undefined symbol: _callerapi_*` | The target does not link the SDK. From the zip: embed xcframework + bridging header |
 | Call Directory empty | Enable toggle; sync; matching App Group + Keychain |
 | No call-screen ID | iOS 18+; enable Live Lookup; client key in plist |

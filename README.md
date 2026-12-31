@@ -23,7 +23,7 @@ Or in `Package.swift`:
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/dimondevceo/callerapi-sdk", from: "1.11.1"),
+    .package(url: "https://github.com/dimondevceo/callerapi-sdk", from: "1.11.2"),
 ],
 targets: [
     .target(name: "YourApp", dependencies: [
@@ -38,9 +38,13 @@ targets: [
 The CocoaPods trunk is frozen at 1.6.2. Point the pods at this repository:
 
 ```ruby
-pod 'CallerAPI', :git => 'https://github.com/dimondevceo/callerapi-sdk.git', :tag => '1.11.1'
-pod 'CallerAPILiveCallerID', :git => 'https://github.com/dimondevceo/callerapi-sdk.git', :tag => '1.11.1'   # iOS 18+ Live Caller ID Lookup
+pod 'CallerAPI', :git => 'https://github.com/dimondevceo/callerapi-sdk.git', :tag => '1.11.2'
+pod 'CallerAPILiveCallerID', :git => 'https://github.com/dimondevceo/callerapi-sdk.git', :tag => '1.11.2'   # iOS 18+ Live Caller ID Lookup
 ```
+
+An app extension needs the SDK too. With Swift Package Manager, add the product to the
+extension target. With CocoaPods, give the extension a target of its own.
+[IOS-FULL-INTEGRATION.md](IOS-FULL-INTEGRATION.md) has the whole Podfile.
 
 ### React Native and Flutter
 
@@ -72,9 +76,9 @@ email support@callerapi.com when you're ready.
 - [UPGRADING.md](UPGRADING.md) — version-to-version changes
 - [CHANGELOG.md](CHANGELOG.md)
 
-Apple requires an entitlement for Live Caller ID Lookup and reviews the request.
-Start [PREREQUISITES.md](PREREQUISITES.md) early — it is the long pole, and nothing
-about that extension works until it is granted.
+A build from Xcode can use Live Caller ID Lookup right away. A TestFlight or App
+Store build can use it only after Apple approves your registration. Start
+[PREREQUISITES.md](PREREQUISITES.md) early, because Apple's approval takes time.
 
 ## Support
 

@@ -18,7 +18,7 @@
 # mirror (see sdk/scripts/build-ios-mirror.sh), which is where this file lands.
 Pod::Spec.new do |s|
   s.name         = 'CallerAPI'
-  s.version      = '1.11.1'
+  s.version      = '1.11.2'
   s.summary      = 'Privacy-preserving spam detection and caller labels for iOS.'
   s.description  = <<~DESC
     Caller identification and spam detection with a k-anonymity lookup protocol:
@@ -42,6 +42,9 @@ Pod::Spec.new do |s|
   s.platform              = :ios, '13.0'
   s.swift_versions        = ['5.9']
   s.source_files          = 'Sources/CallerAPI/**/*.swift'
+  s.resource_bundles      = {
+    'CallerAPI' => ['Sources/CallerAPI/PrivacyInfo.xcprivacy']
+  }
   # Self-contained: libcurl and mbedTLS are statically inside the xcframework,
   # because iOS ships no libcurl. zlib is the only system library needed.
   s.vendored_frameworks   = 'CallerAPI.xcframework'
@@ -55,6 +58,10 @@ Pod::Spec.new do |s|
   # call into the C core is an undefined symbol.
   s.pod_target_xcconfig = {
     'DEFINES_MODULE' => 'YES',
+    # The Call Directory extension uses this pod too, and then CocoaPods compiles
+    # it as extension code. Xcode 16 stops there at the background task, which only
+    # the app registers. The Swift package compiles without this limit as well.
+    'APPLICATION_EXTENSION_API_ONLY' => 'NO',
     'OTHER_SWIFT_FLAGS' => '$(inherited) -Xcc ' \
       '-fmodule-map-file="${PODS_XCFRAMEWORKS_BUILD_DIR}/CallerAPI/Headers/module.modulemap"',
   }

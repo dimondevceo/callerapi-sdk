@@ -1,6 +1,7 @@
 #if os(iOS)
 import Foundation
 import CallKit
+import os.log
 import Security
 // SPM exposes the C core as a module; the drag-and-drop path uses the bridging
 // header instead (so the module is absent there) - hence the canImport guard.
@@ -38,9 +39,12 @@ import CallerAPICCore
 /// CallerAPI.CallDirectory.configure(.init(
 ///     appGroup: "group.com.yourco.app",
 ///     extensionBundleID: "com.yourco.app.CallDirectory",
-///     keychainAccessGroup: "$(AppIdentifierPrefix)com.yourco.app.shared"))
+///     keychainAccessGroup: Bundle.main.object(forInfoDictionaryKey: "CallerAPIKeychainAccessGroup") as? String))
 /// CallerAPI.CallDirectory.scheduleDeferredSync(after: 60)
 /// ```
+///
+/// `CallerAPIKeychainAccessGroup` is `$(AppIdentifierPrefix)com.yourco.app.shared` in the
+/// Info.plist of the app and of the extension. Xcode fills in the prefix there, not in Swift.
 public extension CallerAPI {
 
     enum CallDirectory {
@@ -95,7 +99,11 @@ public extension CallerAPI {
                         additionalExtensionBundleIDs: [String] = []) {
                 self.appGroup = appGroup
                 self.extensionBundleID = extensionBundleID
-                self.keychainAccessGroup = keychainAccessGroup
+                // Our guides up to 1.11.1 passed "$(AppIdentifierPrefix)..." in Swift, where
+                // Xcode does not fill it in. The same guides have the value in the Info.plist.
+                self.keychainAccessGroup = keychainAccessGroup?.contains("$(") == true
+                    ? Bundle.main.object(forInfoDictionaryKey: "CallerAPIKeychainAccessGroup") as? String
+                    : keychainAccessGroup
                 self.blobFileName = blobFileName
                 self.includeRanges = includeRanges
                 self.sliceIndex = sliceIndex
@@ -139,12 +147,13 @@ public extension CallerAPI {
                 let ns = UInt64(delay * 1_000_000_000)
                 try? await Task.sleep(nanoseconds: ns)
                 guard StoredEntitlement.allowsSync() else { return }
-                try? await sync()
+                do { try await sync() } catch {
+                    os_log("Call Directory sync failed: %{public}@", log: OSLog(subsystem: "com.callerapi.sdk", category: "CallDirectory"),
+                           type: .error, error.localizedDescription)
+                }
             }
         }
 
-        /// Download the latest encrypted blocklist. Avoid calling on cold launch —
-        /// use ``scheduleDeferredSync`` or ``CallerAPILiveCallerID/bootstrap(_:)``.
         /// Delete the encrypted list and reload the extension.
         /// The extension completes with an empty list when the file is gone.
         public static func clear() async {
@@ -156,15 +165,21 @@ public extension CallerAPI {
             try? await reloadExtensions(c)
         }
 
+        /// Download the latest encrypted blocklist. Avoid calling on cold launch. Use
+        /// ``scheduleDeferredSync`` or ``CallerAPILiveCallerID/bootstrap(_:)``.
+        ///
+        /// It signs in with the credentials of `CallerAPI.configure`. Without that call it
+        /// takes them from the Info.plist, like a lookup does. With neither, it throws code -10.
         public static func sync() async throws {
             guard StoredEntitlement.allowsSync() else { return }
-            _ = CallerAPI.shared            // ensure the C core is initialised
             let c = try currentConfig()
             let flags: Int32 = c.includeRanges ? CALLERAPI_CALLDIR_RANGES : 0
 
             try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Void, Error>) in
                 DispatchQueue.global(qos: .utility).async {
                     do {
+                        let started = CallerAPI.ensureInitialised()
+                        guard started == 0 else { throw CallerAPIError(code: started) }
                         let key = try deviceKey(c)
                         let path = try blobURL(c).path
                         let rc = key.withUnsafeBufferPointer { ptr in
@@ -306,19 +321,28 @@ public extension CallerAPI {
                 query[kSecAttrAccessGroup as String] = ag
             }
 
-            var item: CFTypeRef?
-            let status = SecItemCopyMatching(query as CFDictionary, &item)
-            if status == errSecSuccess, let data = item as? Data, data.count == 32 {
+            func failed(_ status: OSStatus) -> CallerAPIError {
+                CallerAPIError(code: -6, detail: "Keychain status \(status)")
+            }
+
+            // nil when the Keychain has no key.
+            func storedKey() throws -> [UInt8]? {
+                var item: CFTypeRef?
+                let status = SecItemCopyMatching(query as CFDictionary, &item)
+                if status == errSecItemNotFound { return nil }
+                guard status == errSecSuccess else { throw failed(status) }
+                guard let data = item as? Data, data.count == 32 else {
+                    throw CallerAPIError(code: -6, detail: "the Keychain item is not a key of 32 bytes")
+                }
                 return [UInt8](data)
             }
-            guard status == errSecItemNotFound else {
-                throw CallerAPIError(code: -6)   // keychain read failed
-            }
+
+            if let key = try storedKey() { return key }
             guard createIfMissing else {
                 // Either the host has not synced yet, or the two targets do not agree
                 // on keychainAccessGroup. Both are worth reporting; neither is worth
                 // papering over with a key that cannot decrypt the blob.
-                throw CallerAPIError(code: -6)
+                throw failed(errSecItemNotFound)
             }
 
             var key = [UInt8](repeating: 0, count: 32)
@@ -340,16 +364,10 @@ public extension CallerAPI {
             let addStatus = SecItemAdd(add as CFDictionary, nil)
             if addStatus == errSecDuplicateItem {
                 // Another process created it first; read it back.
-                var ritem: CFTypeRef?
-                if SecItemCopyMatching(query as CFDictionary, &ritem) == errSecSuccess,
-                   let data = ritem as? Data, data.count == 32 {
-                    return [UInt8](data)
-                }
-                throw CallerAPIError(code: -6)
+                guard let key = try storedKey() else { throw failed(errSecItemNotFound) }
+                return key
             }
-            guard addStatus == errSecSuccess else {
-                throw CallerAPIError(code: -6)
-            }
+            guard addStatus == errSecSuccess else { throw failed(addStatus) }
             return key
         }
     }

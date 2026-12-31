@@ -1,8 +1,8 @@
 import CallKit
 import os.log
-// Required when the extension target links CallerAPI as a package. The Flutter and
-// React Native templates omit it because their setup script compiles the SDK
-// sources into the extension target itself.
+// Required when the extension target links CallerAPI as a package or a pod. Delete
+// this line if you compile the SDK sources into the extension target itself, as the
+// Flutter and React Native setup scripts do.
 import CallerAPI
 
 class CallDirectoryHandler: CXCallDirectoryProvider, CXCallDirectoryExtensionContextDelegate {

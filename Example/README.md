@@ -76,9 +76,7 @@ This LCID-only demo can run on a Personal Team for SDK hacking. In Xcode:
 On a build installed straight from Xcode, the system **bypasses Apple's
 Oblivious relay** and talks to the service/issuer URLs directly - so you can see
 real `/config`, `/key`, `/queries` traffic hit `pir.callerapi.com` from the
-device without relay enrollment. (If Xcode refuses to add the Live Caller ID
-Lookup capability under a free Personal Team, that capability needs the paid
-program - see below.)
+device without relay enrollment.
 
 ## When you actually need the $99 Apple Developer Program
 
@@ -86,8 +84,6 @@ program - see below.)
   relay to your gateway (`https://gateway.callerapi.com`) instead of the dev-only
   direct path.
 - **TestFlight / App Store distribution** and selling to MVNOs.
-- Possibly the Live Caller ID Lookup **capability** itself, if a free Personal
-  Team can't add it.
 
 The gateway, issuer, and PIR origin are all already live and validated
 (`go run ./cmd/ohttpcheck` against production), so the backend is ready the
